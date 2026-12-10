@@ -422,6 +422,11 @@
           <GroupName>App Comms EXTI</GroupName>
           <Files>
             <File>
+              <FileName>comms.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/comms.c</FilePath>
+            </File>
+            <File>
               <FileName>estop.c</FileName>
               <FileType>1</FileType>
               <FilePath>../Src/estop.c</FilePath>
