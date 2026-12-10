@@ -1,0 +1,6 @@
+/MDK-ARM/Build/
+/MDK-ARM/RTE/
+/MDK-ARM/*.uvguix.*
+/MDK-ARM/*.uvoptx
+/MDK-ARM/*.lst
+/MDK-ARM/DebugConfig/
