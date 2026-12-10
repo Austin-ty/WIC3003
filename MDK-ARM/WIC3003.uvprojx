@@ -387,6 +387,11 @@
               <FilePath>../Src/main.c</FilePath>
             </File>
             <File>
+              <FileName>sensor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/sensor.c</FilePath>
+            </File>
+            <File>
               <FileName>stm32l5xx_hal_msp.c</FileName>
               <FileType>1</FileType>
               <FilePath>../Src/stm32l5xx_hal_msp.c</FilePath>

@@ -23,6 +23,7 @@
 #include "main.h"
 
 /* USER CODE BEGIN Includes */
+#include "sensor.h"
 /* USER CODE END Includes */
 
 ADC_HandleTypeDef hadc1;
@@ -39,6 +40,7 @@ int main(void)
   MX_ADC1_Init();
 
   /* USER CODE BEGIN 2 */
+  Sensor_Init();
   /* USER CODE END 2 */
 
   /* USER CODE BEGIN WHILE */
@@ -47,6 +49,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    Sensor_Update(HAL_GetTick());
   }
   /* USER CODE END 3 */
 }
