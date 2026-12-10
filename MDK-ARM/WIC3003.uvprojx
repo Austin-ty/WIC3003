@@ -419,6 +419,16 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>App Comms EXTI</GroupName>
+          <Files>
+            <File>
+              <FileName>estop.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/estop.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>Device</GroupName>
           <Files>
             <File>
