@@ -399,6 +399,26 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>App FSM</GroupName>
+          <Files>
+            <File>
+              <FileName>app.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/app.c</FilePath>
+            </File>
+            <File>
+              <FileName>fsm.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/fsm.c</FilePath>
+            </File>
+            <File>
+              <FileName>app_stubs.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/app_stubs.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>Device</GroupName>
           <Files>
             <File>
