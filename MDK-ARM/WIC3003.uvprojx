@@ -399,6 +399,16 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>App Actuator</GroupName>
+          <Files>
+            <File>
+              <FileName>actuator.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/actuator.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>App FSM</GroupName>
           <Files>
             <File>
