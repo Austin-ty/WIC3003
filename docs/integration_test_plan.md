@@ -31,12 +31,14 @@ TeraTerm 发送 `RESET` 时，回车要设成发送 CR+LF（Setup → Terminal �
 | B9 | NORMAL 状态下按急停 | 风扇保持停；红蓝 4 Hz 交替；遥测 `FAULT_FLAG=1` | | ☐ |
 | B10 | CRITICAL（风扇全速）时按急停 | **风扇立刻停**，进入 EMERGENCY_FAULT | | ☐ |
 | B11 | FAULT 状态下把电位器调到最高 | 仍是 FAULT，风扇不转 | | ☐ |
-| B12 | FAULT 状态下发送 `RESET` | 回到 INIT，风扇低速转 1 s，之后按 ppm 进入对应状态 | | ☐ |
+| B12 | FAULT 状态下松开急停，ADC 有效时发送新 `RESET` | 回到 INIT，风扇低速转 1 s，之后按 ppm 进入对应状态 | | ☐ |
 | B13 | NORMAL 状态下发送 `RESET`，再按急停 | 急停后保持 FAULT（之前那条 RESET 被丢弃了，不会自动恢复） | | ☐ |
 | B14 | WARNING / INIT 状态下各按一次急停 | 都进入 FAULT | | ☐ |
 | B15 | 快速连按急停 10 次 | 系统不死机，始终在 FAULT | | ☐ |
 | B16 | 在 CRITICAL 状态让串口持续发送 1 分钟 | 红灯闪烁均匀，不卡顿（证明没有阻塞） | | ☐ |
 | B17 | 搜索代码里有没有 `HAL_Delay` | 运行逻辑中一处都没有（CubeMX 生成的初始化代码除外） | | ☐ |
+| B18 | 按住急停并发送 `RESET`，再松开而不重发 | 始终处于 FAULT，PWM 保持 1.50 ms。松开后发送新 RESET 才恢复 | | ☐ |
+| B19 | 在 FAULT 中让 RESET 先入队，再在主循环消费前触发一次有效的急停按下边沿 | 这条 RESET 被撤销。即使按钮已经松开，也保持 FAULT 和 1.50 ms | | ☐ |
 
 ## C. 报告要用的实测数据（有示波器或逻辑分析仪更好）
 

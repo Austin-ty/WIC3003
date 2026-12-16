@@ -4,30 +4,30 @@
 
 | 文件 | 内容 |
 |---|---|
-| `Inc/app_config.h` | 所有阈值、周期、PWM 脉宽（改参数只改这里） |
-| `Inc/app_interfaces.h` | **四个成员之间的接口约定**，请大家按这里的函数名实现 |
+| `Inc/app_config.h` | FSM 和遥测的阈值、周期及 PWM 脉宽 |
+| `Inc/app_interfaces.h` | 执行器、串口和急停接口约定 |
+| `Inc/sensor.h`、`Src/sensor.c` | 成员 1 的 ADC、四点滤波和浓度换算 |
 | `Inc/fsm.h`、`Src/fsm.c` | 5 状态有限状态机（`typedef enum` + `switch-case`） |
 | `Inc/app.h`、`Src/app.c` | 非阻塞调度器：`app_init()` / `app_loop()`，已接入 `main.c` |
-| `Src/app_stubs.c` | 所有接口函数的 `__WEAK` 占位实现 |
+| `Src/actuator.c` | 成员 2 的 TIM3 PWM、LED 和蜂鸣器 |
+| `Src/estop.c`、`Src/comms.c` | 成员 3 的 PC13 急停、串口命令和遥测 |
 | `test/host_sim.c` | 电脑上运行的逻辑测试（不加进 Keil 工程） |
 
-Keil 工程里新增了一个 **App FSM** 分组，包含 `app.c`、`fsm.c`、`app_stubs.c`。
+Keil 工程的 **App FSM** 分组包含 `sensor.c`、`comms.c`、`app.c`、`fsm.c`、`actuator.c` 和 `estop.c`。
 
 ## 怎么接入你的模块
 
-在**你自己的 `.c` 文件**里实现 `app_interfaces.h` 中属于你的函数（函数名一致，不加 weak），然后把文件加进 Keil 工程。
-链接时会自动用你的版本代替 `app_stubs.c` 里的占位版本，**不需要改 `app_stubs.c`，也不需要改 `main.c`**。
+Keil 目标链接 `actuator.c` 中的实际执行器驱动。旧的 `app_stubs.c` 已从该目标移除。
 
 ### 成员1：传感器
 ```c
-void     sensor_init(void);
-void     sensor_sample(void);       // 调度器每 100 ms 调用一次：读 ADC + 移动平均
-uint16_t sensor_get_ppm(void);      // 滤波后的 ppm
-bool     sensor_baseline_ok(void);  // 上电自检：读数是否合理
+void          Sensor_Init(void);
+void          Sensor_Update(uint32_t now_ms);
+SensorReading Sensor_GetReading(void);
 ```
-- `sensor_sample()` 里不能长时间等待
-- 如果用 ADC 中断更新数据，共享变量要加 `volatile`，读的时候关中断
-- ppm 换算要和阈值对得上：150 ppm ≈ 1.0 V，350 ppm ≈ 2.3 V（线性：ppm ≈ 153.8 × V − 3.8）
+- `app_init()` 在 ADC 外设初始化后调用 `Sensor_Init()`。主循环每轮调用 `Sensor_Update(now)`，由传感器模块每 100 ms 触发转换。
+- FSM 用 `gas_millippm` 比较阈值，遥测接口接收整数 ppm。电压换算见 [传感器说明](sensor.md)。
+- `valid` 表示滤波已预热且采样正常。它用于 1 秒后的自检，也用于发现运行中的 ADC 故障。
 
 ### 成员2：执行器
 ```c
@@ -47,24 +47,27 @@ void comms_send_telemetry(uint32_t time_ms, const char *state,
                           uint16_t ppm, uint8_t fan_pct, uint8_t fault);
 void comms_send_alert(const char *msg);   // msg 是临时缓冲区，异步发送要先拷贝
 ```
-两个共享标志已经在 `fsm.c` 里定义好，只需要写入：
+成员 3 通过 `fsm.h` 提交急停和 RESET 事件。
 ```c
-// EXTI13 急停回调里，按这个顺序：
-__HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 1500);   // 先立刻停风扇
-g_estop_latched = 1;                                   // 再通知状态机
+// 每个 EXTI13 按下边沿都先下发停止指令，再通知 FSM。
+fan_set_pulse_us(FAN_PULSE_STOP_US);
+fsm_notify_estop();
 
-// 串口解析到 "RESET\r\n" 时：
-g_reset_request = 1;
+// RX 中断收到完整 RESET 行时提交。
+fsm_request_reset();
 ```
-- 遥测格式：`[TIME_MS,STATE,GAS_PPM,FAN_SPEED_PCT,FAULT_FLAG]\r\n`
-- 发送尽量用 `HAL_UART_Transmit_IT` / `_DMA` + 发送缓冲区，避免阻塞主循环
+- `estop_is_active()` 读取 PC13 电平、EXTI13 的边沿挂起位和松手计时。在短临界区中只做读取和比较。上升沿立即急停，下降沿开始计时，松开稳定 30 ms 后才能尝试 RESET。
+- 已在 FAULT 时也要提交每次新的有效急停事件。新急停会撤销排队的 RESET。按住按钮时收到的 RESET 会立即丢弃，松开后要重发。
+- 遥测格式：`[TIME_MS, STATE, GAS_PPM, FAN_SPEED_PCT, FAULT_FLAG]\r\n`
+- LPUART1 中断组装有长度限制的命令。主循环输出 `HELP`、`STATUS` 和 `RESET` 的回复。遥测和告警先复制进缓冲区，再由 HAL 串口中断发送。
+- 台架测试可在串口发送 `STATUS` 读取 ADC 原始码、滤波码及 TIM3 通道 1 的实际脉宽和周期寄存器值。当前配置每计数为 1 µs。
 - ⚠️ 这块板子 USB 虚拟串口接的是 **LPUART1（PG7/PG8）**，不是 PDF 写的 USART3（PD8/PD9），详见 `docs/peripheral_config.md`
 
 ## 状态转换表
 
 | 当前状态 | 事件 / 条件 | 下一个状态 |
 |---|---|---|
-| 任意（FAULT 除外） | 急停 `g_estop_latched` | EMERGENCY_FAULT（FAULT=1） |
+| 任意（FAULT 除外） | 收到急停事件 | EMERGENCY_FAULT（FAULT=1） |
 | INIT | 满 1000 ms 且自检通过 | 按 ppm 进入 NORMAL / WARNING / CRITICAL |
 | INIT | 满 1000 ms 且自检失败 | EMERGENCY_FAULT（FAULT=2） |
 | NORMAL | ppm > 350 | CRITICAL |
@@ -72,7 +75,9 @@ g_reset_request = 1;
 | WARNING | ppm > 350 | CRITICAL |
 | WARNING | ppm < 120 | NORMAL |
 | CRITICAL | ppm < 320 | WARNING |
-| EMERGENCY_FAULT | 收到 UART `RESET` | INIT |
+| NORMAL / WARNING / CRITICAL | ADC 读数失效 | EMERGENCY_FAULT（FAULT=2） |
+| EMERGENCY_FAULT | 接收和执行 RESET 时急停均已释放，无新急停，且执行时 ADC 有效 | INIT |
+| EMERGENCY_FAULT | 急停仍按住、按下边沿待处理，或新急停撤销了 RESET | 保持 EMERGENCY_FAULT |
 | 非法状态值 | — | EMERGENCY_FAULT（FAULT=3） |
 
 **需要组里确认的设计决定**（PDF 没写）：
@@ -87,4 +92,4 @@ g_reset_request = 1;
 ```bash
 cc -std=c99 -Wall -Wextra -DHOST_TEST -IInc Src/fsm.c Src/app.c test/host_sim.c -o host_sim && ./host_sim
 ```
-9 个场景：上电自检、遥测周期、WARNING/CRITICAL 进出与迟滞、闪灯频率、急停、RESET 恢复、自检失败、`HAL_GetTick()` 溢出。
+15 个场景覆盖上电自检、遥测周期、迟滞、闪灯频率、急停、RESET 恢复、自检失败、tick 回绕、毫 ppm 边界和运行中的 ADC 失效。急停回归还验证了按住收到 RESET、松手前的旧 RESET、再次按下及 EXTI 挂起边沿。

@@ -12,3 +12,8 @@ adapts the STM32CubeL5 v1.6.0
 DAC and BSP dependencies. The .ioc was adapted from the ST example alongside
 the Keil project. Review diffs in a scratch directory before replacing the
 working project with newly generated sources.
+
+For member 1 wiring, the sensor API, and bench checks, see
+[Sensor Acquisition and Digital Filtering](docs/sensor.md).
+
+For current integration and hardware validation, see the [module interfaces](docs/fsm_and_interfaces.md) and [bench test plan](docs/integration_test_plan.md).

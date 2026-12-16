@@ -14,12 +14,14 @@
 #include "app_config.h"
 #include "app_interfaces.h"
 
-/* ============ FSM 输入事件标志：ISR 与主循环共享，必须 volatile ============ */
-volatile uint8_t g_estop_latched = 0u;
-volatile uint8_t g_reset_request = 0u;
+#ifndef HOST_TEST
+#include "stm32l5xx.h"
+#endif
 
-/* ============ 状态机内部变量：只在主循环访问，不需要 volatile ============ */
-static fsm_state_t s_state = STATE_COUNT;   /* STATE_COUNT = 尚未启动 */
+/* 急停和 RESET 由中断/通信上下文提交，主循环负责状态转换。 */
+static volatile bool s_estop_latched;
+static volatile bool s_reset_pending;
+static volatile fsm_state_t s_state = STATE_COUNT;   /* STATE_COUNT = 尚未启动 */
 static uint32_t    s_entry_ms;              /* 进入当前状态的时刻       */
 static uint32_t    s_blink_ms;              /* 上一次 LED/警报翻转时刻   */
 static bool        s_blink_phase;           /* 当前亮/灭相位            */
@@ -36,6 +38,26 @@ static const char *const k_state_names[STATE_COUNT] = {
 /*                                 辅助函数                                    */
 /* -------------------------------------------------------------------------- */
 
+static uint32_t irq_save(void)
+{
+#ifdef HOST_TEST
+    return 0u;
+#else
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    return primask;
+#endif
+}
+
+static void irq_restore(uint32_t primask)
+{
+#ifdef HOST_TEST
+    (void)primask;
+#else
+    __set_PRIMASK(primask);
+#endif
+}
+
 /* 设置风扇的唯一入口。
  * “检查急停标志 + 写 CCR” 放在同一个临界区里：
  *   - 如果急停 ISR 在检查之前触发 → 我们看到标志，写 1500 µs；
@@ -43,26 +65,14 @@ static const char *const k_state_names[STATE_COUNT] = {
  * 因此不存在“ISR 刚停了风扇，主循环又把它打开”的竞争窗口。 */
 static void fan_apply(uint16_t pulse_us, uint8_t pct)
 {
-    CRITICAL_ENTER();
-    if (g_estop_latched != 0u) {
+    uint32_t primask = irq_save();
+    if (s_estop_latched) {
         pulse_us = FAN_PULSE_STOP_US;
         pct      = FAN_PCT_STOP;
     }
     fan_set_pulse_us(pulse_us);
-    CRITICAL_EXIT();
+    irq_restore(primask);
     s_fan_pct = pct;
-}
-
-/* 原子地“读取并清零”RESET 请求。
- * 如果不关中断：读到 0 之后、清零之前 UART 中断写入 1 → 这次请求会被吞掉。 */
-static bool take_reset_request(void)
-{
-    bool requested;
-    CRITICAL_ENTER();
-    requested       = (g_reset_request != 0u);
-    g_reset_request = 0u;
-    CRITICAL_EXIT();
-    return requested;
 }
 
 static void all_indicators_off(void)
@@ -86,22 +96,20 @@ static bool blink_due(uint32_t now, uint32_t interval_ms)
 }
 
 /* INIT 结束时的初始判断：此时还没有“上一个状态”，所以不用迟滞 */
-static fsm_state_t zone_without_hysteresis(uint16_t ppm)
+static fsm_state_t zone_without_hysteresis(uint32_t gas_millippm)
 {
-    if (ppm > PPM_CRIT_ENTER)  { return STATE_CRITICAL; }
-    if (ppm >= PPM_WARN_ENTER) { return STATE_WARNING;  }
+    if (gas_millippm > PPM_CRIT_ENTER * MILLIPPM_PER_PPM)  { return STATE_CRITICAL; }
+    if (gas_millippm >= PPM_WARN_ENTER * MILLIPPM_PER_PPM) { return STATE_WARNING;  }
     return STATE_NORMAL;
 }
 
 /* -------------------------------------------------------------------------- */
 /*                          进入动作（entry actions）                           */
 /* -------------------------------------------------------------------------- */
-static void enter_state(fsm_state_t next, uint32_t now)
+static void apply_entry_actions(fsm_state_t prev, uint32_t now)
 {
     char        msg[48];
-    fsm_state_t prev = s_state;
 
-    s_state       = next;
     s_entry_ms    = now;
     s_blink_ms    = now;
     s_blink_phase = true;      /* 进入时第一相为“亮” */
@@ -109,7 +117,7 @@ static void enter_state(fsm_state_t next, uint32_t now)
     s_chirp_on    = false;
     all_indicators_off();
 
-    switch (next) {
+    switch (s_state) {
     case STATE_INIT:
         s_fault = FAULT_NONE;
         fan_apply(FAN_PULSE_INIT_US, FAN_PCT_INIT);
@@ -146,9 +154,62 @@ static void enter_state(fsm_state_t next, uint32_t now)
     comms_send_alert(msg);
 }
 
+static void enter_state(fsm_state_t next, uint32_t now)
+{
+    fsm_state_t prev = s_state;
+    s_state = next;
+    apply_entry_actions(prev, now);
+}
+
+static bool try_reset_fault(uint32_t now, bool sensor_valid)
+{
+    uint32_t primask = irq_save();
+    bool accepted = s_reset_pending && sensor_valid && !estop_is_active();
+    s_reset_pending = false;
+    if (accepted) {
+        s_estop_latched = false;
+        s_state = STATE_INIT;
+    }
+    irq_restore(primask);
+
+    if (!accepted) {
+        return false;
+    }
+    if (s_estop_latched) {
+        /* 恢复中断时先处理排队的急停，跳过 INIT 的执行器输出。 */
+        s_state = STATE_EMERGENCY_FAULT;
+        s_fault = FAULT_ESTOP;
+        return false;
+    }
+    apply_entry_actions(STATE_EMERGENCY_FAULT, now);
+    return true;
+}
+
 /* -------------------------------------------------------------------------- */
 /*                                  公共接口                                   */
 /* -------------------------------------------------------------------------- */
+void fsm_notify_estop(void)
+{
+    uint32_t primask = irq_save();
+    s_estop_latched = true;
+    s_reset_pending = false;
+    irq_restore(primask);
+}
+
+bool fsm_request_reset(void)
+{
+    uint32_t primask = irq_save();
+    bool accepted = (s_state == STATE_EMERGENCY_FAULT) && !estop_is_active();
+    s_reset_pending = accepted;
+    irq_restore(primask);
+    return accepted;
+}
+
+bool fsm_estop_is_latched(void)
+{
+    return s_estop_latched;
+}
+
 void fsm_init(uint32_t now_ms)
 {
     s_state = STATE_COUNT;
@@ -156,48 +217,47 @@ void fsm_init(uint32_t now_ms)
     enter_state(STATE_INIT, now_ms);
 }
 
-void fsm_run(uint32_t now)
+void fsm_run(uint32_t now, uint32_t gas_millippm, bool sensor_valid)
 {
-    /* 每轮都取走 RESET 请求：非 FAULT 状态下收到的 RESET 直接丢弃，
-     * 避免一条旧的 RESET 在之后的急停发生时立刻把故障清掉。 */
-    bool     reset_req = take_reset_request();
-    uint16_t ppm;
-
     /* ---- 最高优先级：急停。任何状态都能进入 FAULT ---- */
-    if ((g_estop_latched != 0u) && (s_state != STATE_EMERGENCY_FAULT)) {
+    if (s_estop_latched && s_state != STATE_EMERGENCY_FAULT) {
         s_fault = FAULT_ESTOP;
         enter_state(STATE_EMERGENCY_FAULT, now);
         return;
     }
 
-    ppm = sensor_get_ppm();
+    if (!sensor_valid && s_state >= STATE_NORMAL && s_state <= STATE_CRITICAL) {
+        s_fault = FAULT_SENSOR;
+        enter_state(STATE_EMERGENCY_FAULT, now);
+        return;
+    }
 
     switch (s_state) {
 
     case STATE_INIT:
-        /* 风扇低速转满 1 s，同时滤波器已经积累了 10 个样本 */
+        /* 允许四点滤波在自检窗口内完成首次预热。 */
         if ((now - s_entry_ms) >= INIT_SPIN_MS) {
-            if (!sensor_baseline_ok()) {
+            if (!sensor_valid) {
                 s_fault = FAULT_SENSOR;
                 enter_state(STATE_EMERGENCY_FAULT, now);
             } else {
-                enter_state(zone_without_hysteresis(ppm), now);
+                enter_state(zone_without_hysteresis(gas_millippm), now);
             }
         }
         break;
 
     case STATE_NORMAL:
-        if (ppm > PPM_CRIT_ENTER) {
+        if (gas_millippm > PPM_CRIT_ENTER * MILLIPPM_PER_PPM) {
             enter_state(STATE_CRITICAL, now);
-        } else if (ppm >= PPM_WARN_ENTER) {
+        } else if (gas_millippm >= PPM_WARN_ENTER * MILLIPPM_PER_PPM) {
             enter_state(STATE_WARNING, now);
         }
         /* 绿灯常亮、风扇停：进入动作已设置好，这里无周期动作 */
         break;
 
     case STATE_WARNING:
-        if (ppm > PPM_CRIT_ENTER) { enter_state(STATE_CRITICAL, now); break; }
-        if (ppm < PPM_WARN_EXIT)  { enter_state(STATE_NORMAL,   now); break; }  /* 迟滞 */
+        if (gas_millippm > PPM_CRIT_ENTER * MILLIPPM_PER_PPM) { enter_state(STATE_CRITICAL, now); break; }
+        if (gas_millippm < PPM_WARN_EXIT * MILLIPPM_PER_PPM)  { enter_state(STATE_NORMAL,   now); break; }  /* 迟滞 */
 
         if (blink_due(now, WARN_LED_TOGGLE_MS)) {                /* 蓝灯 2 Hz */
             led_set(LED_BLUE, s_blink_phase);
@@ -213,7 +273,7 @@ void fsm_run(uint32_t now)
         break;
 
     case STATE_CRITICAL:
-        if (ppm < PPM_CRIT_EXIT) { enter_state(STATE_WARNING, now); break; }    /* 迟滞 */
+        if (gas_millippm < PPM_CRIT_EXIT * MILLIPPM_PER_PPM) { enter_state(STATE_WARNING, now); break; }    /* 迟滞 */
 
         if (blink_due(now, CRIT_BLINK_TOGGLE_MS)) {              /* 红灯 + 警报 5 Hz */
             led_set(LED_RED, s_blink_phase);
@@ -222,9 +282,7 @@ void fsm_run(uint32_t now)
         break;
 
     case STATE_EMERGENCY_FAULT:
-        if (reset_req) {
-            g_estop_latched = 0u;   /* 单字节写在 Cortex-M33 上本身是原子的 */
-            enter_state(STATE_INIT, now);                        /* 复位后重新自检 */
+        if (try_reset_fault(now, sensor_valid)) {
             break;
         }
         if (blink_due(now, FAULT_LED_TOGGLE_MS)) {               /* 红蓝 4 Hz 交替 */
