@@ -27,17 +27,22 @@
 /* USER CODE END Includes */
 
 ADC_HandleTypeDef hadc1;
+UART_HandleTypeDef hlpuart1;
 
 void SystemClock_Config(void);
 static void MX_ADC1_Init(void);
 static void MX_ICACHE_Init(void);
+static void MX_GPIO_Init(void);
+static void MX_LPUART1_Init(void);
 
 int main(void)
 {
   HAL_Init();
   SystemClock_Config();
+  MX_GPIO_Init();
   MX_ICACHE_Init();
   MX_ADC1_Init();
+  MX_LPUART1_Init();
 
   /* USER CODE BEGIN 2 */
   app_init();
@@ -52,6 +57,37 @@ int main(void)
     app_loop();
   }
   /* USER CODE END 3 */
+}
+
+static void MX_GPIO_Init(void)
+{
+  GPIO_InitTypeDef gpio = {0};
+
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  gpio.Pin = GPIO_PIN_13;
+  gpio.Mode = GPIO_MODE_IT_RISING_FALLING;
+  gpio.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(GPIOC, &gpio);
+  /* EXTI13 is enabled by estop_init after actuator initialization. */
+}
+
+static void MX_LPUART1_Init(void)
+{
+  hlpuart1.Instance = LPUART1;
+  hlpuart1.Init.BaudRate = 115200u;
+  hlpuart1.Init.WordLength = UART_WORDLENGTH_8B;
+  hlpuart1.Init.StopBits = UART_STOPBITS_1;
+  hlpuart1.Init.Parity = UART_PARITY_NONE;
+  hlpuart1.Init.Mode = UART_MODE_TX_RX;
+  hlpuart1.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  hlpuart1.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  hlpuart1.Init.ClockPrescaler = UART_PRESCALER_DIV1;
+  hlpuart1.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&hlpuart1) != HAL_OK
+      || HAL_UARTEx_DisableFifoMode(&hlpuart1) != HAL_OK)
+  {
+    Error_Handler();
+  }
 }
 
 void SystemClock_Config(void)

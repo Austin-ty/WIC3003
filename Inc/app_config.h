@@ -8,7 +8,6 @@
 #define APP_CONFIG_H
 
 /* ===================== 任务周期 (ms) ===================== */
-#define SENSOR_PERIOD_MS        100u    /* ADC 采样 10 Hz              */
 #define TELEMETRY_PERIOD_MS     500u    /* UART 遥测每 500 ms          */
 
 /* ===================== INIT 自检 ===================== */
@@ -23,6 +22,7 @@
 #define WARN_CHIRP_ON_MS        100u    /* 每次响多久（PDF 未规定，自定）*/
 
 /* ===================== 气体阈值 (ppm) ===================== */
+#define MILLIPPM_PER_PPM        1000u
 #define PPM_WARN_ENTER          150u    /* ppm >= 150 → WARNING        */
 #define PPM_WARN_EXIT           120u    /* ppm <  120 → 回 NORMAL（迟滞）*/
 #define PPM_CRIT_ENTER          350u    /* ppm >  350 → CRITICAL       */
