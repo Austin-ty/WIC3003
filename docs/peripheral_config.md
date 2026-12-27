@@ -1,7 +1,7 @@
 # 引脚分配表 & 外设配置建议
 
 板子：NUCLEO-L552ZE-Q（STM32L552ZET6Q，Cortex-M33，最高 110 MHz）
-基础工程（`WIC3003.ioc`：TrustZone 关闭、110 MHz、PA3 接 ADC1_IN8）已经建好。下面是其余外设还要添加的配置建议，供各模块负责人参考。
+本地整合工程配置了 PA3 ADC、PC13 急停和 LPUART1。TIM3、LED 和蜂鸣器配置由执行器模块接入。
 
 > 标 ⚠️ 的是和 PDF 不一样、或者必须核对的地方。
 
@@ -66,13 +66,13 @@
 ### GPIO
 - PC7、PB7、PA9、PB3：GPIO_Output，推挽，无上下拉，初始低电平
 - PC13：**GPIO_EXTI13**
-  - 触发边沿：⚠️ Nucleo-144 的 USER 按钮一般是"按下为高电平"（板上有下拉），所以选 **Rising edge**。如果实测相反就改成 Falling
+  - 触发边沿：**Rising and falling**。B1 按下为高电平，上升沿立即急停，下降沿记录松手时间。
   - 上下拉：No pull（板上已有电阻）
 
 ### LPUART1（成员3）
 - Mode：Asynchronous，PG7 = TX，PG8 = RX
 - **115200**，8 位数据，无校验，1 位停止
-- 打开 LPUART1 全局中断（用中断接收 `RESET` 命令）
+- 执行器初始化后，`estop_init()` 启用 EXTI13，`comms_init()` 启用 LPUART1 中断。CubeMX 重新生成后检查这两个中断的启用顺序，以及 LPUART1 IRQ 仍分派给 `comms_uart_irq()`。
 
 ### NVIC 优先级（数字越小越优先）
 | 中断 | 建议优先级 | 理由 |

@@ -59,6 +59,7 @@ void SysTick_Handler(void);
 void ADC1_2_IRQHandler(void);
 /* USER CODE BEGIN EFP */
 void EXTI13_IRQHandler(void);
+void LPUART1_IRQHandler(void);
 /* USER CODE END EFP */
 
 #ifdef __cplusplus

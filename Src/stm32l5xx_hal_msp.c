@@ -147,3 +147,29 @@ void HAL_ADC_MspDeInit(ADC_HandleTypeDef* hadc)
 
 }
 
+void HAL_UART_MspInit(UART_HandleTypeDef *huart)
+{
+  if (huart->Instance == LPUART1)
+  {
+    RCC_PeriphCLKInitTypeDef clocks = {0};
+    GPIO_InitTypeDef gpio = {0};
+
+    clocks.PeriphClockSelection = RCC_PERIPHCLK_LPUART1;
+    clocks.Lpuart1ClockSelection = RCC_LPUART1CLKSOURCE_PCLK1;
+    if (HAL_RCCEx_PeriphCLKConfig(&clocks) != HAL_OK)
+    {
+      Error_Handler();
+    }
+    HAL_PWREx_EnableVddIO2();
+    __HAL_RCC_GPIOG_CLK_ENABLE();
+    __HAL_RCC_LPUART1_CLK_ENABLE();
+
+    gpio.Pin = GPIO_PIN_7 | GPIO_PIN_8;
+    gpio.Mode = GPIO_MODE_AF_PP;
+    gpio.Pull = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_LOW;
+    gpio.Alternate = GPIO_AF8_LPUART1;
+    HAL_GPIO_Init(GPIOG, &gpio);
+  }
+}
+

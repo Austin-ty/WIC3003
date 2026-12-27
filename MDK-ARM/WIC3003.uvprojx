@@ -402,6 +402,16 @@
           <GroupName>App FSM</GroupName>
           <Files>
             <File>
+              <FileName>comms.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/comms.c</FilePath>
+            </File>
+            <File>
+              <FileName>sensor.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/sensor.c</FilePath>
+            </File>
+            <File>
               <FileName>app.c</FileName>
               <FileType>1</FileType>
               <FilePath>../Src/app.c</FilePath>
@@ -412,9 +422,14 @@
               <FilePath>../Src/fsm.c</FilePath>
             </File>
             <File>
-              <FileName>app_stubs.c</FileName>
+              <FileName>actuator.c</FileName>
               <FileType>1</FileType>
-              <FilePath>../Src/app_stubs.c</FilePath>
+              <FilePath>../Src/actuator.c</FilePath>
+            </File>
+            <File>
+              <FileName>estop.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Src/estop.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -510,6 +525,16 @@
               <FileName>stm32l5xx_hal_icache.c</FileName>
               <FileType>1</FileType>
               <FilePath>../Drivers/STM32L5xx_HAL_Driver/Src/stm32l5xx_hal_icache.c</FilePath>
+            </File>
+            <File>
+              <FileName>stm32l5xx_hal_uart.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Drivers/STM32L5xx_HAL_Driver/Src/stm32l5xx_hal_uart.c</FilePath>
+            </File>
+            <File>
+              <FileName>stm32l5xx_hal_uart_ex.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Drivers/STM32L5xx_HAL_Driver/Src/stm32l5xx_hal_uart_ex.c</FilePath>
             </File>
           </Files>
         </Group>
