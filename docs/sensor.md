@@ -22,6 +22,14 @@ The 4-point FIR stores a rolling sum. Each sample replaces the oldest value, the
 
 `main.c` calls `app_init()` after ADC initialization and calls `app_loop()` from its `USER CODE` section. The application calls `Sensor_Init()` once and `Sensor_Update()` on each iteration. If CubeMX regenerates the Keil project, confirm `Src/sensor.c` is still listed in the target. The ADC completion and error callbacks in `sensor.c` own ADC1 events. If more ADC peripherals are added, dispatch them from these shared HAL callbacks by handle.
 
+## Independent host tests
+
+From the repository root, run `python test/sensor/run.py` in an x64 Native Tools Command Prompt for Visual Studio with 64-bit Python 3. On Linux, use `python3 test/sensor/run.py` with a C11 compiler (`cc`). Only the Python standard library is required.
+
+The runner compiles `Src/sensor.c` with the HAL stubs in `test/sensor/` in a temporary directory. Each scenario starts a fresh process to reset static state. Keep the test header out of the Keil include path.
+
+The seven scenarios cover normal sampling and scaling, calibration failure, conversion start failure, missing completion, completion exactly at 10 ms, the ADC error callback and tick wrap. The first also checks filter warm-up, interrupt mask restoration, a one-sample spike, both voltage breakpoints, the full-scale input and a timeout after a valid reading. A successful run ends with `7 sensor scenarios passed.` These tests simulate ADC events. Use the bench checks below for wiring and physical measurements.
+
 ## Bench checks and report evidence
 
 | Check | Expected result |
